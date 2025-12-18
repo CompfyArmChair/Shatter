@@ -223,7 +223,7 @@ function restartGame() {
     level = 1;
     gameState = 'playing';
     ball.reset();
-    ball.speed = 15;
+    ball.speed = 10;
     createLevelBricks(1);
     updateHUD();
 
@@ -741,7 +741,7 @@ for (let i = 0; i < 4; i++) {
 class Ball {
     constructor() {
         this.radius = 0.4;
-        this.speed = 15;
+        this.speed = 10; // Slower for more control
         this.velocity = new THREE.Vector3(0, 0, 0);
         this.launched = false;
 
@@ -1011,7 +1011,7 @@ class Paddle {
                 ball.velocity.normalize().multiplyScalar(ball.speed);
 
                 // Slight speed increase with cap
-                ball.speed = Math.min(ball.speed * 1.02, 35);
+                ball.speed = Math.min(ball.speed * 1.01, 20); // Slower max speed
 
                 // Push ball away from paddle (in forward direction)
                 ballPos.add(forward.clone().multiplyScalar(ball.radius + 0.2));
@@ -1049,10 +1049,10 @@ class Brick {
         this.phaseTimer = Math.random() * Math.PI * 2;
         this.visible = true;
 
-        // Brick dimensions (bigger for visibility)
-        this.width = 4;
-        this.brickHeight = 2;
-        this.depth = 0.8;
+        // Brick dimensions (big and easy to hit)
+        this.width = 6;
+        this.brickHeight = 3;
+        this.depth = 1.5;
 
         // Create mesh
         const geometry = new THREE.BoxGeometry(this.width, this.brickHeight, this.depth);
