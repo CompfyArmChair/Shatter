@@ -509,31 +509,35 @@ document.addEventListener('click', () => {
 });
 
 // Flight controls - WASD + mouse wheel
-const flightKeys = { w: false, a: false, s: false, d: false };
+const flightKeys = { forward: false, back: false, left: false, right: false };
 let targetElevation = 0;
-const flightSpeed = 15;
-const elevationSpeed = 8;
+const flightSpeed = 25; // Fast flight
+const elevationSpeed = 15;
 const maxElevation = ARENA.height / 2 - 1;
-const maxRadius = ARENA.radius - 3;
+const maxRadius = ARENA.radius - 2;
 
 document.addEventListener('keydown', (e) => {
-    if (flightKeys.hasOwnProperty(e.key.toLowerCase())) {
-        flightKeys[e.key.toLowerCase()] = true;
-    }
+    const key = e.code;
+    if (key === 'KeyW' || key === 'ArrowUp') flightKeys.forward = true;
+    if (key === 'KeyS' || key === 'ArrowDown') flightKeys.back = true;
+    if (key === 'KeyA' || key === 'ArrowLeft') flightKeys.left = true;
+    if (key === 'KeyD' || key === 'ArrowRight') flightKeys.right = true;
 });
 
 document.addEventListener('keyup', (e) => {
-    if (flightKeys.hasOwnProperty(e.key.toLowerCase())) {
-        flightKeys[e.key.toLowerCase()] = false;
-    }
+    const key = e.code;
+    if (key === 'KeyW' || key === 'ArrowUp') flightKeys.forward = false;
+    if (key === 'KeyS' || key === 'ArrowDown') flightKeys.back = false;
+    if (key === 'KeyA' || key === 'ArrowLeft') flightKeys.left = false;
+    if (key === 'KeyD' || key === 'ArrowRight') flightKeys.right = false;
 });
 
 document.addEventListener('wheel', (e) => {
     if (controls.isLocked) {
-        targetElevation -= e.deltaY * 0.01;
+        targetElevation -= e.deltaY * 0.02; // More responsive
         targetElevation = Math.max(-maxElevation, Math.min(maxElevation, targetElevation));
     }
-});
+}, { passive: true });
 
 function updateFlightControls(delta) {
     if (!controls.isLocked) return;
@@ -550,10 +554,10 @@ function updateFlightControls(delta) {
     // Calculate movement
     const movement = new THREE.Vector3();
 
-    if (flightKeys.w) movement.add(forward);
-    if (flightKeys.s) movement.sub(forward);
-    if (flightKeys.d) movement.add(right);
-    if (flightKeys.a) movement.sub(right);
+    if (flightKeys.forward) movement.add(forward);
+    if (flightKeys.back) movement.sub(forward);
+    if (flightKeys.right) movement.add(right);
+    if (flightKeys.left) movement.sub(right);
 
     if (movement.length() > 0) {
         movement.normalize().multiplyScalar(flightSpeed * delta);
