@@ -125,9 +125,11 @@ function updateHUD() {
 function loseLife() {
     lives--;
     updateHUD();
+    playBallLost();
 
     if (lives <= 0) {
         gameState = 'gameover';
+        playGameOver();
         showGameOver();
     } else {
         ball.reset();
@@ -163,6 +165,7 @@ function checkLevelComplete() {
 
 function nextLevel() {
     level++;
+    playLevelComplete();
     if (level > MAX_LEVEL) {
         gameState = 'victory';
         showVictory();
@@ -250,6 +253,116 @@ function updateScreenEffects(delta) {
 }
 
 // ============================================
+// AUDIO
+// ============================================
+let audioCtx = null;
+
+function initAudio() {
+    if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+    }
+}
+
+function playTone(frequency, duration, type = 'sine', volume = 0.3, pan = 0) {
+    if (!audioCtx) return;
+
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    const panner = audioCtx.createStereoPanner();
+
+    osc.type = type;
+    osc.frequency.setValueAtTime(frequency, audioCtx.currentTime);
+
+    gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+
+    panner.pan.setValueAtTime(Math.max(-1, Math.min(1, pan)), audioCtx.currentTime);
+
+    osc.connect(gain);
+    gain.connect(panner);
+    panner.connect(audioCtx.destination);
+
+    osc.start();
+    osc.stop(audioCtx.currentTime + duration);
+}
+
+function playNoise(duration, volume = 0.2, filterFreq = 1000) {
+    if (!audioCtx) return;
+
+    const bufferSize = audioCtx.sampleRate * duration;
+    const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+        data[i] = Math.random() * 2 - 1;
+    }
+
+    const noise = audioCtx.createBufferSource();
+    noise.buffer = buffer;
+
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(filterFreq, audioCtx.currentTime);
+
+    const gain = audioCtx.createGain();
+    gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(audioCtx.destination);
+    noise.start();
+}
+
+// Sound effects
+function playPaddleHit() {
+    playTone(150, 0.15, 'sine', 0.5);
+    playNoise(0.08, 0.15, 500);
+}
+
+function playBrickHit() {
+    playTone(600 + Math.random() * 300, 0.1, 'square', 0.2);
+}
+
+function playBrickDestroy() {
+    playNoise(0.2, 0.3, 800);
+    playTone(400, 0.15, 'sawtooth', 0.25);
+    playTone(300, 0.2, 'sawtooth', 0.2);
+}
+
+function playExplosion() {
+    playNoise(0.4, 0.5, 200);
+    playTone(80, 0.3, 'sine', 0.4);
+    playTone(60, 0.4, 'sine', 0.3);
+}
+
+function playWallBounce(pan) {
+    playTone(800, 0.08, 'sine', 0.15, pan);
+}
+
+function playBallLost() {
+    playTone(200, 0.4, 'sine', 0.4);
+    setTimeout(() => playTone(150, 0.4, 'sine', 0.35), 100);
+    setTimeout(() => playTone(100, 0.5, 'sine', 0.3), 200);
+}
+
+function playLevelComplete() {
+    const notes = [523, 659, 784, 1047, 1319];
+    notes.forEach((freq, i) => {
+        setTimeout(() => playTone(freq, 0.3, 'sine', 0.3), i * 100);
+    });
+}
+
+function playGameOver() {
+    const notes = [400, 350, 300, 250, 200];
+    notes.forEach((freq, i) => {
+        setTimeout(() => playTone(freq, 0.5, 'sine', 0.25), i * 150);
+    });
+}
+
+// ============================================
 // THREE.JS SETUP
 // ============================================
 const scene = new THREE.Scene();
@@ -303,6 +416,7 @@ blocker.addEventListener('click', () => {
 
 controls.addEventListener('lock', () => {
     blocker.classList.add('hidden');
+    initAudio();
     if (gameState === 'title') {
         gameState = 'playing';
     }
@@ -553,6 +667,10 @@ class Ball {
             const penetration = distFromCenter + this.radius - ARENA.radius;
             pos.x += normal.x * penetration;
             pos.z += normal.z * penetration;
+
+            // Calculate stereo pan based on position
+            const pan = pos.x / ARENA.radius;
+            playWallBounce(pan);
 
             return true;
         }
@@ -1089,6 +1207,7 @@ function animate() {
 
         // Check paddle collision
         if (paddle.checkCollision(ball)) {
+            playPaddleHit();
             triggerFlash(0.3, COLORS.cyan);
             triggerShake(0.5);
             particleSystem.spawn(ball.getPosition(), COLORS.cyan, 10);
@@ -1111,10 +1230,12 @@ function animate() {
                     // Spawn particles and screen effects
                     const count = brick.typeData.explosive ? 60 : 25;
                     if (brick.typeData.explosive) {
+                        playExplosion();
                         particleSystem.spawnExplosion(brick.mesh.position, brick.typeData.color, count);
                         triggerShake(2);
                         triggerFlash(0.8, brick.typeData.color);
                     } else {
+                        playBrickDestroy();
                         particleSystem.spawn(brick.mesh.position, brick.typeData.color, count);
                         triggerShake(0.3);
                         triggerFlash(0.2, brick.typeData.color);
@@ -1122,6 +1243,7 @@ function animate() {
                     brick.removeFromScene(scene);
                 } else {
                     // Small particle burst on brick hit (not destroyed)
+                    playBrickHit();
                     particleSystem.spawn(brick.mesh.position, brick.typeData.color, 5);
                 }
             }
