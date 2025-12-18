@@ -823,21 +823,25 @@ class Paddle {
         geometry.computeVertexNormals();
 
         const material = new THREE.MeshStandardMaterial({
-            color: COLORS.white,
+            color: COLORS.cyan,
             emissive: COLORS.cyan,
-            emissiveIntensity: 0.5,
+            emissiveIntensity: 0.2,
             metalness: 0.8,
             roughness: 0.2,
-            side: THREE.DoubleSide
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.15  // Very transparent - just a hint of shield
         });
 
         this.mesh = new THREE.Mesh(geometry, material);
 
-        // Edge glow
+        // Edge glow - this is the main visual indicator
         const edgeGeometry = new THREE.EdgesGeometry(geometry);
         const edgeMaterial = new THREE.LineBasicMaterial({
             color: COLORS.cyan,
-            linewidth: 2
+            linewidth: 2,
+            transparent: true,
+            opacity: 0.8
         });
         this.edge = new THREE.LineSegments(edgeGeometry, edgeMaterial);
         this.mesh.add(this.edge);
