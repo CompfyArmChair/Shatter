@@ -439,6 +439,133 @@ const ball = new Ball();
 ball.addToScene(scene);
 
 // ============================================
+// PADDLE
+// ============================================
+class Paddle {
+    constructor() {
+        this.width = 4;
+        this.height = 2;
+        this.distance = 3; // Distance from camera
+        this.curveSegments = 16;
+
+        // Create curved paddle shape
+        const shape = new THREE.Shape();
+        const curveRadius = this.width / 2;
+
+        shape.moveTo(-this.width / 2, -this.height / 2);
+        shape.lineTo(-this.width / 2, this.height / 2);
+        shape.lineTo(this.width / 2, this.height / 2);
+        shape.lineTo(this.width / 2, -this.height / 2);
+        shape.lineTo(-this.width / 2, -this.height / 2);
+
+        const geometry = new THREE.ShapeGeometry(shape, this.curveSegments);
+
+        // Curve the geometry
+        const positions = geometry.attributes.position;
+        for (let i = 0; i < positions.count; i++) {
+            const x = positions.getX(i);
+            const y = positions.getY(i);
+            const z = positions.getZ(i);
+
+            // Apply curve based on x position
+            const curve = Math.cos((x / this.width) * Math.PI) * 0.5;
+            positions.setZ(i, z - curve);
+        }
+        geometry.computeVertexNormals();
+
+        const material = new THREE.MeshStandardMaterial({
+            color: COLORS.white,
+            emissive: COLORS.cyan,
+            emissiveIntensity: 0.5,
+            metalness: 0.8,
+            roughness: 0.2,
+            side: THREE.DoubleSide
+        });
+
+        this.mesh = new THREE.Mesh(geometry, material);
+
+        // Edge glow
+        const edgeGeometry = new THREE.EdgesGeometry(geometry);
+        const edgeMaterial = new THREE.LineBasicMaterial({
+            color: COLORS.cyan,
+            linewidth: 2
+        });
+        this.edge = new THREE.LineSegments(edgeGeometry, edgeMaterial);
+        this.mesh.add(this.edge);
+    }
+
+    addToScene(scene) {
+        scene.add(this.mesh);
+    }
+
+    update() {
+        // Position paddle in front of camera
+        const offset = new THREE.Vector3(0, 0, -this.distance);
+        offset.applyQuaternion(camera.quaternion);
+
+        this.mesh.position.copy(camera.position).add(offset);
+        this.mesh.quaternion.copy(camera.quaternion);
+    }
+
+    checkCollision(ball) {
+        if (!ball.launched) return false;
+
+        const ballPos = ball.getPosition();
+        const paddlePos = this.mesh.position;
+
+        // Get paddle's local coordinate system
+        const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.mesh.quaternion);
+        const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.mesh.quaternion);
+        const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.mesh.quaternion);
+
+        // Vector from paddle center to ball
+        const toBall = ballPos.clone().sub(paddlePos);
+
+        // Project onto paddle's local axes
+        const localX = toBall.dot(right);
+        const localY = toBall.dot(up);
+        const localZ = toBall.dot(forward);
+
+        // Check if ball is within paddle bounds
+        const halfWidth = this.width / 2;
+        const halfHeight = this.height / 2;
+
+        if (Math.abs(localX) < halfWidth + ball.radius &&
+            Math.abs(localY) < halfHeight + ball.radius &&
+            localZ > -ball.radius && localZ < ball.radius + 0.5) {
+
+            // Check if ball is moving toward paddle
+            if (ball.velocity.dot(forward) > 0) {
+                // Reflect ball
+                ball.velocity.reflect(forward.negate());
+
+                // Add spin based on hit position
+                const spinX = (localX / halfWidth) * 5;
+                const spinY = (localY / halfHeight) * 3;
+                ball.velocity.x += spinX;
+                ball.velocity.y += spinY;
+
+                // Normalize to maintain speed
+                ball.velocity.normalize().multiplyScalar(ball.speed);
+
+                // Slight speed increase
+                ball.speed *= 1.02;
+
+                // Push ball away from paddle
+                ballPos.add(forward.multiplyScalar(ball.radius + 0.2));
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+}
+
+const paddle = new Paddle();
+paddle.addToScene(scene);
+
+// ============================================
 // ANIMATION LOOP
 // ============================================
 const clock = new THREE.Clock();
@@ -449,7 +576,9 @@ function animate() {
     const delta = clock.getDelta();
     const elapsed = clock.getElapsedTime();
 
+    paddle.update();
     ball.update(delta);
+    paddle.checkCollision(ball);
 
     composer.render();
 }
