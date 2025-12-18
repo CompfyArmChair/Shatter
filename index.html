@@ -215,6 +215,41 @@ function restartGame() {
 }
 
 // ============================================
+// SCREEN EFFECTS
+// ============================================
+const screenEffects = {
+    shake: { intensity: 0, decay: 0.9 },
+    flash: { intensity: 0, color: 0xffffff, decay: 0.85 }
+};
+
+function triggerShake(intensity) {
+    screenEffects.shake.intensity = Math.max(screenEffects.shake.intensity, intensity);
+}
+
+function triggerFlash(intensity, color = 0xffffff) {
+    screenEffects.flash.intensity = intensity;
+    screenEffects.flash.color = color;
+}
+
+function updateScreenEffects(delta) {
+    // Screen shake
+    if (screenEffects.shake.intensity > 0.01) {
+        const shake = screenEffects.shake.intensity;
+        camera.position.x += (Math.random() - 0.5) * shake * 0.1;
+        camera.position.y += (Math.random() - 0.5) * shake * 0.1;
+        screenEffects.shake.intensity *= screenEffects.shake.decay;
+    }
+
+    // Flash effect (modify bloom)
+    if (screenEffects.flash.intensity > 0.01) {
+        bloomPass.strength = 1.5 + screenEffects.flash.intensity * 2;
+        screenEffects.flash.intensity *= screenEffects.flash.decay;
+    } else {
+        bloomPass.strength = 1.5;
+    }
+}
+
+// ============================================
 // THREE.JS SETUP
 // ============================================
 const scene = new THREE.Scene();
@@ -1054,7 +1089,9 @@ function animate() {
 
         // Check paddle collision
         if (paddle.checkCollision(ball)) {
-            // Paddle hit feedback could go here
+            triggerFlash(0.3, COLORS.cyan);
+            triggerShake(0.5);
+            particleSystem.spawn(ball.getPosition(), COLORS.cyan, 10);
         }
 
         // Check ball lost
@@ -1071,12 +1108,16 @@ function animate() {
                     score += brick.typeData.points;
                     updateHUD();
 
-                    // Spawn particles
+                    // Spawn particles and screen effects
                     const count = brick.typeData.explosive ? 60 : 25;
                     if (brick.typeData.explosive) {
                         particleSystem.spawnExplosion(brick.mesh.position, brick.typeData.color, count);
+                        triggerShake(2);
+                        triggerFlash(0.8, brick.typeData.color);
                     } else {
                         particleSystem.spawn(brick.mesh.position, brick.typeData.color, count);
+                        triggerShake(0.3);
+                        triggerFlash(0.2, brick.typeData.color);
                     }
                     brick.removeFromScene(scene);
                 } else {
@@ -1093,6 +1134,9 @@ function animate() {
 
         // Update particles
         particleSystem.update(delta);
+
+        // Update screen effects
+        updateScreenEffects(delta);
     }
 
     composer.render();
