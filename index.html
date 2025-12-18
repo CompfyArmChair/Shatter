@@ -566,6 +566,278 @@ const paddle = new Paddle();
 paddle.addToScene(scene);
 
 // ============================================
+// BRICK
+// ============================================
+const BRICK_TYPES = {
+    STANDARD: { color: COLORS.magenta, hits: 1, points: 100 },
+    ARMORED: { color: COLORS.blue, hits: 2, points: 250 },
+    VOLATILE: { color: COLORS.orange, hits: 1, points: 150, explosive: true },
+    PHASING: { color: COLORS.green, hits: 1, points: 200, phasing: true },
+    ANCHOR: { color: COLORS.chrome, hits: Infinity, points: 0 }
+};
+
+class Brick {
+    constructor(angle, height, type = 'STANDARD') {
+        this.angle = angle;
+        this.height = height;
+        this.type = type;
+        this.typeData = BRICK_TYPES[type];
+        this.hits = this.typeData.hits;
+        this.alive = true;
+        this.phaseTimer = Math.random() * Math.PI * 2;
+        this.visible = true;
+
+        // Brick dimensions
+        this.width = 2.5;
+        this.brickHeight = 1;
+        this.depth = 0.5;
+
+        // Create mesh
+        const geometry = new THREE.BoxGeometry(this.width, this.brickHeight, this.depth);
+        const material = new THREE.MeshStandardMaterial({
+            color: this.typeData.color,
+            emissive: this.typeData.color,
+            emissiveIntensity: 0.4,
+            metalness: 0.5,
+            roughness: 0.3
+        });
+
+        this.mesh = new THREE.Mesh(geometry, material);
+        this.originalEmissive = 0.4;
+
+        // Position on cylinder wall
+        this.positionOnWall();
+
+        // Edge glow
+        const edgeGeometry = new THREE.EdgesGeometry(geometry);
+        const edgeMaterial = new THREE.LineBasicMaterial({
+            color: this.typeData.color,
+            transparent: true,
+            opacity: 0.8
+        });
+        this.edge = new THREE.LineSegments(edgeGeometry, edgeMaterial);
+        this.mesh.add(this.edge);
+    }
+
+    positionOnWall() {
+        const wallRadius = ARENA.radius - this.depth / 2 - 0.1;
+        const x = Math.cos(this.angle) * wallRadius;
+        const z = Math.sin(this.angle) * wallRadius;
+
+        this.mesh.position.set(x, this.height, z);
+
+        // Rotate to face center
+        this.mesh.rotation.y = -this.angle + Math.PI / 2;
+    }
+
+    addToScene(scene) {
+        scene.add(this.mesh);
+    }
+
+    removeFromScene(scene) {
+        scene.remove(this.mesh);
+    }
+
+    update(delta, elapsed) {
+        if (!this.alive) return;
+
+        // Phasing bricks flicker
+        if (this.typeData.phasing) {
+            this.phaseTimer += delta * 3;
+            this.visible = Math.sin(this.phaseTimer) > 0;
+            this.mesh.visible = this.visible;
+            this.mesh.material.opacity = this.visible ? 1 : 0.2;
+            this.mesh.material.transparent = !this.visible;
+        }
+
+        // Subtle floating animation
+        const floatOffset = Math.sin(elapsed * 2 + this.angle * 3) * 0.05;
+        const wallRadius = ARENA.radius - this.depth / 2 - 0.1;
+        const x = Math.cos(this.angle) * wallRadius;
+        const z = Math.sin(this.angle) * wallRadius;
+        this.mesh.position.set(x, this.height + floatOffset, z);
+    }
+
+    hit() {
+        if (!this.alive) return false;
+        if (this.typeData.phasing && !this.visible) return false;
+        if (this.type === 'ANCHOR') return false;
+
+        this.hits--;
+
+        // Flash effect
+        this.mesh.material.emissiveIntensity = 2;
+        setTimeout(() => {
+            if (this.mesh.material) {
+                this.mesh.material.emissiveIntensity = this.originalEmissive;
+            }
+        }, 100);
+
+        if (this.hits <= 0) {
+            this.alive = false;
+            return true; // Destroyed
+        }
+
+        // Damage visual for armored bricks
+        if (this.type === 'ARMORED') {
+            this.mesh.material.emissiveIntensity = 0.2;
+            this.originalEmissive = 0.2;
+        }
+
+        return false;
+    }
+
+    checkCollision(ball) {
+        if (!this.alive) return false;
+        if (this.typeData.phasing && !this.visible) return false;
+
+        const ballPos = ball.getPosition();
+        const brickPos = this.mesh.position;
+
+        // Simple sphere-box collision
+        const halfWidth = this.width / 2;
+        const halfHeight = this.brickHeight / 2;
+        const halfDepth = this.depth / 2;
+
+        // Transform ball position to brick's local space
+        const localBall = ballPos.clone().sub(brickPos);
+        const invQuat = this.mesh.quaternion.clone().invert();
+        localBall.applyQuaternion(invQuat);
+
+        // Find closest point on box
+        const closest = new THREE.Vector3(
+            Math.max(-halfWidth, Math.min(halfWidth, localBall.x)),
+            Math.max(-halfHeight, Math.min(halfHeight, localBall.y)),
+            Math.max(-halfDepth, Math.min(halfDepth, localBall.z))
+        );
+
+        const distance = localBall.distanceTo(closest);
+
+        if (distance < ball.radius) {
+            // Determine collision normal
+            const diff = localBall.clone().sub(closest);
+            if (diff.lengthSq() < 0.001) {
+                // Ball center inside brick
+                diff.set(0, 0, 1);
+            }
+            diff.normalize();
+
+            // Transform normal back to world space
+            diff.applyQuaternion(this.mesh.quaternion);
+
+            // Reflect velocity
+            ball.velocity.reflect(diff);
+
+            // Push ball out
+            const overlap = ball.radius - distance;
+            ballPos.add(diff.multiplyScalar(overlap + 0.1));
+
+            return true;
+        }
+
+        return false;
+    }
+}
+
+// ============================================
+// BRICK MANAGEMENT
+// ============================================
+let bricks = [];
+
+function createLevelBricks(levelNum) {
+    // Clear existing bricks
+    bricks.forEach(b => b.removeFromScene(scene));
+    bricks = [];
+
+    const layouts = [
+        // Level 1: Simple ring
+        () => {
+            const count = 16;
+            for (let i = 0; i < count; i++) {
+                const angle = (i / count) * Math.PI * 2;
+                const brick = new Brick(angle, 2, 'STANDARD');
+                brick.addToScene(scene);
+                bricks.push(brick);
+            }
+        },
+        // Level 2: Double ring with armored
+        () => {
+            const count = 16;
+            for (let i = 0; i < count; i++) {
+                const angle = (i / count) * Math.PI * 2;
+                const brick1 = new Brick(angle, 2, 'STANDARD');
+                brick1.addToScene(scene);
+                bricks.push(brick1);
+
+                const brick2 = new Brick(angle + Math.PI / count, 3.5, i % 2 === 0 ? 'ARMORED' : 'STANDARD');
+                brick2.addToScene(scene);
+                bricks.push(brick2);
+            }
+        },
+        // Level 3: Volatile chain reaction
+        () => {
+            const count = 20;
+            for (let i = 0; i < count; i++) {
+                const angle = (i / count) * Math.PI * 2;
+                const type = i % 4 === 0 ? 'VOLATILE' : 'STANDARD';
+                const brick = new Brick(angle, 2 + (i % 3), type);
+                brick.addToScene(scene);
+                bricks.push(brick);
+            }
+        },
+        // Level 4: Phasing bricks
+        () => {
+            const count = 16;
+            for (let i = 0; i < count; i++) {
+                const angle = (i / count) * Math.PI * 2;
+                const type = i % 2 === 0 ? 'PHASING' : 'STANDARD';
+                const brick = new Brick(angle, 2.5, type);
+                brick.addToScene(scene);
+                bricks.push(brick);
+            }
+            for (let i = 0; i < 8; i++) {
+                const angle = (i / 8) * Math.PI * 2 + Math.PI / 16;
+                const brick = new Brick(angle, 4, 'ARMORED');
+                brick.addToScene(scene);
+                bricks.push(brick);
+            }
+        },
+        // Level 5: The Core
+        () => {
+            const count = 24;
+            // Outer ring of anchors with gaps
+            for (let i = 0; i < 8; i++) {
+                const angle = (i / 8) * Math.PI * 2;
+                const brick = new Brick(angle, 2, 'ANCHOR');
+                brick.addToScene(scene);
+                bricks.push(brick);
+            }
+            // Middle ring
+            for (let i = 0; i < 16; i++) {
+                const angle = (i / 16) * Math.PI * 2;
+                const type = i % 3 === 0 ? 'VOLATILE' : (i % 3 === 1 ? 'ARMORED' : 'STANDARD');
+                const brick = new Brick(angle, 3.5, type);
+                brick.addToScene(scene);
+                bricks.push(brick);
+            }
+            // Inner ring
+            for (let i = 0; i < 12; i++) {
+                const angle = (i / 12) * Math.PI * 2;
+                const brick = new Brick(angle, 5, 'PHASING');
+                brick.addToScene(scene);
+                bricks.push(brick);
+            }
+        }
+    ];
+
+    const layoutIndex = Math.min(levelNum - 1, layouts.length - 1);
+    layouts[layoutIndex]();
+}
+
+// Initialize level 1
+createLevelBricks(1);
+
+// ============================================
 // ANIMATION LOOP
 // ============================================
 const clock = new THREE.Clock();
@@ -579,6 +851,18 @@ function animate() {
     paddle.update();
     ball.update(delta);
     paddle.checkCollision(ball);
+
+    // Update and check brick collisions
+    bricks.forEach(brick => {
+        brick.update(delta, elapsed);
+        if (brick.checkCollision(ball)) {
+            const destroyed = brick.hit();
+            if (destroyed) {
+                brick.removeFromScene(scene);
+                // TODO: Add particles, score, etc.
+            }
+        }
+    });
 
     composer.render();
 }
