@@ -76,6 +76,12 @@
 <body>
     <div id="blocker">
         <h1>SHATTER</h1>
+        <p style="font-size: 14px; margin: 20px 0;">
+            WASD - Fly around<br>
+            Mouse - Look<br>
+            Scroll - Altitude<br>
+            Click - Launch ball
+        </p>
         <p>Click to Play</p>
     </div>
     <div id="hud">
@@ -158,11 +164,9 @@ function checkBallLost() {
 
     const ballPos = ball.getPosition();
 
-    // Ball is lost if it reaches the core (within 2 units of center)
-    // This is your "life" - defend it with the paddle!
-    const distFromCenter = ballPos.length();
-
-    if (distFromCenter < 2) {
+    // Ball is lost if it hits the floor (like traditional breakout)
+    // Fly around and intercept before it falls!
+    if (ballPos.y < -ARENA.height / 2 + ball.radius) {
         return true;
     }
 
@@ -504,6 +508,71 @@ document.addEventListener('click', () => {
     }
 });
 
+// Flight controls - WASD + mouse wheel
+const flightKeys = { w: false, a: false, s: false, d: false };
+let targetElevation = 0;
+const flightSpeed = 15;
+const elevationSpeed = 8;
+const maxElevation = ARENA.height / 2 - 1;
+const maxRadius = ARENA.radius - 3;
+
+document.addEventListener('keydown', (e) => {
+    if (flightKeys.hasOwnProperty(e.key.toLowerCase())) {
+        flightKeys[e.key.toLowerCase()] = true;
+    }
+});
+
+document.addEventListener('keyup', (e) => {
+    if (flightKeys.hasOwnProperty(e.key.toLowerCase())) {
+        flightKeys[e.key.toLowerCase()] = false;
+    }
+});
+
+document.addEventListener('wheel', (e) => {
+    if (controls.isLocked) {
+        targetElevation -= e.deltaY * 0.01;
+        targetElevation = Math.max(-maxElevation, Math.min(maxElevation, targetElevation));
+    }
+});
+
+function updateFlightControls(delta) {
+    if (!controls.isLocked) return;
+
+    // Get camera direction vectors (horizontal only for WASD)
+    const forward = new THREE.Vector3();
+    camera.getWorldDirection(forward);
+    forward.y = 0;
+    forward.normalize();
+
+    const right = new THREE.Vector3();
+    right.crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+
+    // Calculate movement
+    const movement = new THREE.Vector3();
+
+    if (flightKeys.w) movement.add(forward);
+    if (flightKeys.s) movement.sub(forward);
+    if (flightKeys.d) movement.add(right);
+    if (flightKeys.a) movement.sub(right);
+
+    if (movement.length() > 0) {
+        movement.normalize().multiplyScalar(flightSpeed * delta);
+        camera.position.add(movement);
+    }
+
+    // Elevation (smooth interpolation)
+    camera.position.y += (targetElevation - camera.position.y) * elevationSpeed * delta;
+
+    // Keep camera inside arena bounds
+    const horizontalDist = Math.sqrt(camera.position.x ** 2 + camera.position.z ** 2);
+    if (horizontalDist > maxRadius) {
+        const scale = maxRadius / horizontalDist;
+        camera.position.x *= scale;
+        camera.position.z *= scale;
+    }
+    camera.position.y = Math.max(-maxElevation, Math.min(maxElevation, camera.position.y));
+}
+
 // ============================================
 // LIGHTING
 // ============================================
@@ -715,11 +784,10 @@ class Ball {
         const movement = this.velocity.clone().multiplyScalar(delta);
         this.mesh.position.add(movement);
 
-        // Gravity toward center - ball always curves back to player
-        // This is the core mechanic: you MUST intercept returning balls
-        const toCenter = this.mesh.position.clone().negate().normalize();
-        const gravityStrength = 8; // Adjust for feel
-        this.velocity.add(toCenter.multiplyScalar(gravityStrength * delta));
+        // Downward gravity - ball falls like traditional breakout
+        // Fly around to intercept before it hits the floor!
+        const gravity = new THREE.Vector3(0, -5, 0);
+        this.velocity.add(gravity.multiplyScalar(delta));
 
         // Wall collision
         this.checkWallCollision();
@@ -1346,6 +1414,9 @@ function animate() {
 
     const delta = clock.getDelta();
     const elapsed = clock.getElapsedTime();
+
+    // Always update flight controls
+    updateFlightControls(delta);
 
     if (gameState === 'playing') {
         paddle.update();
