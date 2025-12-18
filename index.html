@@ -1218,7 +1218,7 @@ class ParticleSystem {
     constructor(scene) {
         this.scene = scene;
         this.particles = [];
-        this.maxParticles = 500;
+        this.maxParticles = 300; // Reduced from 500 for better performance
     }
 
     spawn(position, color, count = 20) {
@@ -1312,6 +1312,21 @@ function spawnAmbientParticle() {
 setInterval(spawnAmbientParticle, 200);
 
 // ============================================
+// FPS MONITORING (uncomment for debugging)
+// ============================================
+// let frameCount = 0;
+// let lastFpsUpdate = 0;
+//
+// function updateFPS(elapsed) {
+//     frameCount++;
+//     if (elapsed - lastFpsUpdate >= 1) {
+//         console.log(`FPS: ${frameCount}`);
+//         frameCount = 0;
+//         lastFpsUpdate = elapsed;
+//     }
+// }
+
+// ============================================
 // ANIMATION LOOP
 // ============================================
 const clock = new THREE.Clock();
@@ -1341,6 +1356,7 @@ function animate() {
 
         // Update and check brick collisions
         bricks.forEach(brick => {
+            if (!brick.alive) return; // Early return for dead bricks
             brick.update(delta, elapsed);
             if (brick.checkCollision(ball)) {
                 const destroyed = brick.hit();
