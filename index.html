@@ -77,10 +77,11 @@
     <div id="blocker">
         <h1>SHATTER</h1>
         <p style="font-size: 14px; margin: 20px 0;">
-            WASD - Thrust<br>
-            R/F - Thrust up/down<br>
-            Mouse - Look<br>
-            Click - Launch ball
+            W/S - Move up/down<br>
+            A/D - Move left/right<br>
+            Click - Launch ball<br><br>
+            <span style="font-size: 12px;">Bricks on left • You on right<br>
+            Don't let ball hit your wall!</span>
         </p>
         <p>Click to Play</p>
     </div>
@@ -160,8 +161,26 @@ function loseLife() {
 }
 
 function checkBallLost() {
-    // No death condition in zero-G mode
-    // Ball bounces forever - just smash all the bricks!
+    if (!ball.launched) return false;
+
+    const ballPos = ball.getPosition();
+    const distFromCenter = Math.sqrt(ballPos.x * ballPos.x + ballPos.z * ballPos.z);
+
+    // Check if ball hit the wall on player's side (right half: angle -PI/2 to PI/2)
+    if (distFromCenter > ARENA.radius - ball.radius - 0.5) {
+        const ballAngle = Math.atan2(ballPos.z, ballPos.x);
+        // Player's side is around angle 0 (from -PI/2 to PI/2)
+        if (ballAngle > -Math.PI / 2 && ballAngle < Math.PI / 2) {
+            // Check if paddle is NOT there to save it
+            const angleDiff = Math.abs(ballAngle - paddleState.angle);
+            const heightDiff = Math.abs(ballPos.y - paddleState.height);
+            // If ball is not near paddle, lose life
+            if (angleDiff > 0.4 || heightDiff > 3) {
+                return true;
+            }
+        }
+    }
+
     return false;
 }
 
@@ -513,102 +532,69 @@ document.addEventListener('click', () => {
     }
 });
 
-// Flight controls - Space sim style with thrust and momentum
-const flightKeys = { forward: false, back: false, left: false, right: false, up: false, down: false };
-const shipVelocity = new THREE.Vector3(0, 0, 0);
-const thrustPower = 20;      // Acceleration when thrusting
-const maxSpeed = 18;         // Top speed
-const drag = 0.98;           // Drag factor (1 = no drag, 0.9 = heavy drag)
-const maxElevation = ARENA.height / 2 - 1;
-const maxRadius = ARENA.radius - 2;
+// Wall-sliding paddle controls
+const paddleKeys = { up: false, down: false, left: false, right: false };
+const paddleState = {
+    angle: 0,           // Position around cylinder (radians) - 0 = right side
+    height: 0,          // Vertical position
+    angleSpeed: 0,      // Current angular velocity
+    heightSpeed: 0      // Current vertical velocity
+};
+const paddleAccel = 8;       // Acceleration
+const paddleMaxSpeed = 3;    // Max speed
+const paddleDrag = 0.92;     // Friction
+const maxPaddleAngle = Math.PI * 0.4;  // Can move ±72 degrees from center (right side)
+const maxPaddleHeight = ARENA.height / 2 - 2;
 
 document.addEventListener('keydown', (e) => {
     const key = e.code;
-    if (key === 'KeyW' || key === 'ArrowUp') flightKeys.forward = true;
-    if (key === 'KeyS' || key === 'ArrowDown') flightKeys.back = true;
-    if (key === 'KeyA' || key === 'ArrowLeft') flightKeys.left = true;
-    if (key === 'KeyD' || key === 'ArrowRight') flightKeys.right = true;
-    if (key === 'KeyR') flightKeys.up = true;
-    if (key === 'KeyF') flightKeys.down = true;
+    if (key === 'KeyW' || key === 'ArrowUp') paddleKeys.up = true;
+    if (key === 'KeyS' || key === 'ArrowDown') paddleKeys.down = true;
+    if (key === 'KeyA' || key === 'ArrowLeft') paddleKeys.left = true;
+    if (key === 'KeyD' || key === 'ArrowRight') paddleKeys.right = true;
 });
 
 document.addEventListener('keyup', (e) => {
     const key = e.code;
-    if (key === 'KeyW' || key === 'ArrowUp') flightKeys.forward = false;
-    if (key === 'KeyS' || key === 'ArrowDown') flightKeys.back = false;
-    if (key === 'KeyA' || key === 'ArrowLeft') flightKeys.left = false;
-    if (key === 'KeyD' || key === 'ArrowRight') flightKeys.right = false;
-    if (key === 'KeyR') flightKeys.up = false;
-    if (key === 'KeyF') flightKeys.down = false;
+    if (key === 'KeyW' || key === 'ArrowUp') paddleKeys.up = false;
+    if (key === 'KeyS' || key === 'ArrowDown') paddleKeys.down = false;
+    if (key === 'KeyA' || key === 'ArrowLeft') paddleKeys.left = false;
+    if (key === 'KeyD' || key === 'ArrowRight') paddleKeys.right = false;
 });
 
-function updateFlightControls(delta) {
+function updatePaddleControls(delta) {
     if (!controls.isLocked) return;
 
-    // Get camera direction vectors
-    const forward = new THREE.Vector3();
-    camera.getWorldDirection(forward); // Full 3D direction for W/S
+    // Apply thrust
+    if (paddleKeys.up) paddleState.heightSpeed += paddleAccel * delta;
+    if (paddleKeys.down) paddleState.heightSpeed -= paddleAccel * delta;
+    if (paddleKeys.left) paddleState.angleSpeed += paddleAccel * delta;
+    if (paddleKeys.right) paddleState.angleSpeed -= paddleAccel * delta;
 
-    // Horizontal forward for strafing (A/D)
-    const flatForward = forward.clone();
-    flatForward.y = 0;
-    flatForward.normalize();
+    // Apply drag
+    paddleState.angleSpeed *= paddleDrag;
+    paddleState.heightSpeed *= paddleDrag;
 
-    const right = new THREE.Vector3();
-    right.crossVectors(flatForward, new THREE.Vector3(0, 1, 0)).normalize();
+    // Clamp speeds
+    paddleState.angleSpeed = Math.max(-paddleMaxSpeed, Math.min(paddleMaxSpeed, paddleState.angleSpeed));
+    paddleState.heightSpeed = Math.max(-paddleMaxSpeed, Math.min(paddleMaxSpeed, paddleState.heightSpeed));
 
-    // Apply thrust based on input
-    const thrust = new THREE.Vector3();
+    // Update position
+    paddleState.angle += paddleState.angleSpeed * delta;
+    paddleState.height += paddleState.heightSpeed * delta;
 
-    if (flightKeys.forward) thrust.add(forward);      // Thrust toward look direction
-    if (flightKeys.back) thrust.sub(forward);         // Thrust away from look direction
-    if (flightKeys.right) thrust.add(right);          // Strafe right (horizontal)
-    if (flightKeys.left) thrust.sub(right);           // Strafe left (horizontal)
-    if (flightKeys.up) thrust.y += 1;                 // Pure vertical up
-    if (flightKeys.down) thrust.y -= 1;               // Pure vertical down
+    // Clamp position - paddle stays on right side of arena
+    paddleState.angle = Math.max(-maxPaddleAngle, Math.min(maxPaddleAngle, paddleState.angle));
+    paddleState.height = Math.max(-maxPaddleHeight, Math.min(maxPaddleHeight, paddleState.height));
 
-    if (thrust.length() > 0) {
-        thrust.normalize().multiplyScalar(thrustPower * delta);
-        shipVelocity.add(thrust);
-    }
+    // Position camera on the wall, looking inward
+    const wallRadius = ARENA.radius - 1;
+    camera.position.x = Math.cos(paddleState.angle) * wallRadius;
+    camera.position.z = Math.sin(paddleState.angle) * wallRadius;
+    camera.position.y = paddleState.height;
 
-    // Apply drag (space friction)
-    shipVelocity.multiplyScalar(drag);
-
-    // Clamp to max speed
-    if (shipVelocity.length() > maxSpeed) {
-        shipVelocity.normalize().multiplyScalar(maxSpeed);
-    }
-
-    // Apply velocity to position
-    camera.position.add(shipVelocity.clone().multiplyScalar(delta));
-
-    // Bounce off arena walls
-    const horizontalDist = Math.sqrt(camera.position.x ** 2 + camera.position.z ** 2);
-    if (horizontalDist > maxRadius) {
-        // Push back inside and reverse radial velocity
-        const scale = maxRadius / horizontalDist;
-        camera.position.x *= scale;
-        camera.position.z *= scale;
-
-        // Reflect velocity off wall
-        const normal = new THREE.Vector3(-camera.position.x, 0, -camera.position.z).normalize();
-        const dot = shipVelocity.dot(normal);
-        if (dot < 0) {
-            shipVelocity.sub(normal.multiplyScalar(2 * dot));
-            shipVelocity.multiplyScalar(0.5); // Lose some energy on bounce
-        }
-    }
-
-    // Clamp vertical position
-    if (camera.position.y > maxElevation) {
-        camera.position.y = maxElevation;
-        shipVelocity.y = Math.min(0, shipVelocity.y);
-    }
-    if (camera.position.y < -maxElevation) {
-        camera.position.y = -maxElevation;
-        shipVelocity.y = Math.max(0, shipVelocity.y);
-    }
+    // Look toward center
+    camera.lookAt(0, paddleState.height * 0.5, 0);
 }
 
 // ============================================
@@ -1206,83 +1192,84 @@ function createLevelBricks(levelNum) {
     bricks.forEach(b => b.removeFromScene(scene));
     bricks = [];
 
+    // Bricks only on left half (angle PI ± PI/2, so from PI/2 to 3*PI/2)
+    const leftStart = Math.PI / 2;
+    const leftEnd = Math.PI * 3 / 2;
+
     const layouts = [
-        // Level 1: Simple ring
+        // Level 1: Simple row on left wall
         () => {
-            const count = 16;
+            const count = 8;
             for (let i = 0; i < count; i++) {
-                const angle = (i / count) * Math.PI * 2;
-                const brick = new Brick(angle, 2, 'STANDARD');
+                const angle = leftStart + (i / (count - 1)) * (leftEnd - leftStart);
+                const brick = new Brick(angle, 0, 'STANDARD');
                 brick.addToScene(scene);
                 bricks.push(brick);
             }
         },
-        // Level 2: Double ring with armored
+        // Level 2: Double row with armored
         () => {
-            const count = 16;
+            const count = 8;
             for (let i = 0; i < count; i++) {
-                const angle = (i / count) * Math.PI * 2;
-                const brick1 = new Brick(angle, 2, 'STANDARD');
+                const angle = leftStart + (i / (count - 1)) * (leftEnd - leftStart);
+                const brick1 = new Brick(angle, -1.5, 'STANDARD');
                 brick1.addToScene(scene);
                 bricks.push(brick1);
 
-                const brick2 = new Brick(angle + Math.PI / count, 3.5, i % 2 === 0 ? 'ARMORED' : 'STANDARD');
+                const brick2 = new Brick(angle, 1.5, i % 2 === 0 ? 'ARMORED' : 'STANDARD');
                 brick2.addToScene(scene);
                 bricks.push(brick2);
             }
         },
         // Level 3: Volatile chain reaction
         () => {
-            const count = 20;
+            const count = 10;
             for (let i = 0; i < count; i++) {
-                const angle = (i / count) * Math.PI * 2;
-                const type = i % 4 === 0 ? 'VOLATILE' : 'STANDARD';
-                const brick = new Brick(angle, 2 + (i % 3), type);
+                const angle = leftStart + (i / (count - 1)) * (leftEnd - leftStart);
+                const type = i % 3 === 0 ? 'VOLATILE' : 'STANDARD';
+                const row = i % 2;
+                const brick = new Brick(angle, -2 + row * 2, type);
+                brick.addToScene(scene);
+                bricks.push(brick);
+            }
+            // Extra row
+            for (let i = 0; i < 6; i++) {
+                const angle = leftStart + 0.2 + (i / 5) * (leftEnd - leftStart - 0.4);
+                const brick = new Brick(angle, 3, 'STANDARD');
                 brick.addToScene(scene);
                 bricks.push(brick);
             }
         },
         // Level 4: Phasing bricks
         () => {
-            const count = 16;
+            const count = 8;
             for (let i = 0; i < count; i++) {
-                const angle = (i / count) * Math.PI * 2;
+                const angle = leftStart + (i / (count - 1)) * (leftEnd - leftStart);
                 const type = i % 2 === 0 ? 'PHASING' : 'STANDARD';
-                const brick = new Brick(angle, 2.5, type);
+                const brick = new Brick(angle, 0, type);
                 brick.addToScene(scene);
                 bricks.push(brick);
             }
-            for (let i = 0; i < 8; i++) {
-                const angle = (i / 8) * Math.PI * 2 + Math.PI / 16;
-                const brick = new Brick(angle, 4, 'ARMORED');
+            for (let i = 0; i < 6; i++) {
+                const angle = leftStart + 0.3 + (i / 5) * (leftEnd - leftStart - 0.6);
+                const brick = new Brick(angle, 3, 'ARMORED');
                 brick.addToScene(scene);
                 bricks.push(brick);
             }
         },
-        // Level 5: The Core
+        // Level 5: The gauntlet
         () => {
-            const count = 24;
-            // Outer ring of anchors with gaps
-            for (let i = 0; i < 8; i++) {
-                const angle = (i / 8) * Math.PI * 2;
-                const brick = new Brick(angle, 2, 'ANCHOR');
-                brick.addToScene(scene);
-                bricks.push(brick);
-            }
-            // Middle ring
-            for (let i = 0; i < 16; i++) {
-                const angle = (i / 16) * Math.PI * 2;
-                const type = i % 3 === 0 ? 'VOLATILE' : (i % 3 === 1 ? 'ARMORED' : 'STANDARD');
-                const brick = new Brick(angle, 3.5, type);
-                brick.addToScene(scene);
-                bricks.push(brick);
-            }
-            // Inner ring
-            for (let i = 0; i < 12; i++) {
-                const angle = (i / 12) * Math.PI * 2;
-                const brick = new Brick(angle, 5, 'PHASING');
-                brick.addToScene(scene);
-                bricks.push(brick);
+            // Three rows
+            for (let row = 0; row < 3; row++) {
+                const count = 8 - row * 2;
+                for (let i = 0; i < count; i++) {
+                    const angle = leftStart + 0.2 + (i / (count - 1)) * (leftEnd - leftStart - 0.4);
+                    const types = ['STANDARD', 'ARMORED', 'VOLATILE', 'PHASING'];
+                    const type = types[(i + row) % types.length];
+                    const brick = new Brick(angle, -3 + row * 3, type);
+                    brick.addToScene(scene);
+                    bricks.push(brick);
+                }
             }
         }
     ];
@@ -1451,7 +1438,7 @@ function animate() {
     const elapsed = clock.getElapsedTime();
 
     // Always update flight controls
-    updateFlightControls(delta);
+    updatePaddleControls(delta);
 
     if (gameState === 'playing') {
         paddle.update();
