@@ -77,9 +77,9 @@
     <div id="blocker">
         <h1>SHATTER</h1>
         <p style="font-size: 14px; margin: 20px 0;">
-            WASD - Fly around<br>
+            WASD - Thrust<br>
+            R/F - Thrust up/down<br>
             Mouse - Look<br>
-            Scroll - Altitude<br>
             Click - Launch ball
         </p>
         <p>Click to Play</p>
@@ -521,11 +521,12 @@ document.addEventListener('click', () => {
     }
 });
 
-// Flight controls - WASD + mouse wheel
-const flightKeys = { forward: false, back: false, left: false, right: false };
-let targetElevation = 0;
-const flightSpeed = 25; // Fast flight
-const elevationSpeed = 15;
+// Flight controls - Space sim style with thrust and momentum
+const flightKeys = { forward: false, back: false, left: false, right: false, up: false, down: false };
+const shipVelocity = new THREE.Vector3(0, 0, 0);
+const thrustPower = 20;      // Acceleration when thrusting
+const maxSpeed = 18;         // Top speed
+const drag = 0.98;           // Drag factor (1 = no drag, 0.9 = heavy drag)
 const maxElevation = ARENA.height / 2 - 1;
 const maxRadius = ARENA.radius - 2;
 
@@ -535,6 +536,8 @@ document.addEventListener('keydown', (e) => {
     if (key === 'KeyS' || key === 'ArrowDown') flightKeys.back = true;
     if (key === 'KeyA' || key === 'ArrowLeft') flightKeys.left = true;
     if (key === 'KeyD' || key === 'ArrowRight') flightKeys.right = true;
+    if (key === 'KeyR') flightKeys.up = true;
+    if (key === 'KeyF') flightKeys.down = true;
 });
 
 document.addEventListener('keyup', (e) => {
@@ -543,19 +546,14 @@ document.addEventListener('keyup', (e) => {
     if (key === 'KeyS' || key === 'ArrowDown') flightKeys.back = false;
     if (key === 'KeyA' || key === 'ArrowLeft') flightKeys.left = false;
     if (key === 'KeyD' || key === 'ArrowRight') flightKeys.right = false;
+    if (key === 'KeyR') flightKeys.up = false;
+    if (key === 'KeyF') flightKeys.down = false;
 });
-
-document.addEventListener('wheel', (e) => {
-    if (controls.isLocked) {
-        targetElevation -= e.deltaY * 0.02; // More responsive
-        targetElevation = Math.max(-maxElevation, Math.min(maxElevation, targetElevation));
-    }
-}, { passive: true });
 
 function updateFlightControls(delta) {
     if (!controls.isLocked) return;
 
-    // Get camera direction vectors (horizontal only for WASD)
+    // Get camera direction vectors
     const forward = new THREE.Vector3();
     camera.getWorldDirection(forward);
     forward.y = 0;
@@ -564,30 +562,58 @@ function updateFlightControls(delta) {
     const right = new THREE.Vector3();
     right.crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
 
-    // Calculate movement
-    const movement = new THREE.Vector3();
+    // Apply thrust based on input
+    const thrust = new THREE.Vector3();
 
-    if (flightKeys.forward) movement.add(forward);
-    if (flightKeys.back) movement.sub(forward);
-    if (flightKeys.right) movement.add(right);
-    if (flightKeys.left) movement.sub(right);
+    if (flightKeys.forward) thrust.add(forward);
+    if (flightKeys.back) thrust.sub(forward);
+    if (flightKeys.right) thrust.add(right);
+    if (flightKeys.left) thrust.sub(right);
+    if (flightKeys.up) thrust.y += 1;
+    if (flightKeys.down) thrust.y -= 1;
 
-    if (movement.length() > 0) {
-        movement.normalize().multiplyScalar(flightSpeed * delta);
-        camera.position.add(movement);
+    if (thrust.length() > 0) {
+        thrust.normalize().multiplyScalar(thrustPower * delta);
+        shipVelocity.add(thrust);
     }
 
-    // Elevation (smooth interpolation)
-    camera.position.y += (targetElevation - camera.position.y) * elevationSpeed * delta;
+    // Apply drag (space friction)
+    shipVelocity.multiplyScalar(drag);
 
-    // Keep camera inside arena bounds
+    // Clamp to max speed
+    if (shipVelocity.length() > maxSpeed) {
+        shipVelocity.normalize().multiplyScalar(maxSpeed);
+    }
+
+    // Apply velocity to position
+    camera.position.add(shipVelocity.clone().multiplyScalar(delta));
+
+    // Bounce off arena walls
     const horizontalDist = Math.sqrt(camera.position.x ** 2 + camera.position.z ** 2);
     if (horizontalDist > maxRadius) {
+        // Push back inside and reverse radial velocity
         const scale = maxRadius / horizontalDist;
         camera.position.x *= scale;
         camera.position.z *= scale;
+
+        // Reflect velocity off wall
+        const normal = new THREE.Vector3(-camera.position.x, 0, -camera.position.z).normalize();
+        const dot = shipVelocity.dot(normal);
+        if (dot < 0) {
+            shipVelocity.sub(normal.multiplyScalar(2 * dot));
+            shipVelocity.multiplyScalar(0.5); // Lose some energy on bounce
+        }
     }
-    camera.position.y = Math.max(-maxElevation, Math.min(maxElevation, camera.position.y));
+
+    // Clamp vertical position
+    if (camera.position.y > maxElevation) {
+        camera.position.y = maxElevation;
+        shipVelocity.y = Math.min(0, shipVelocity.y);
+    }
+    if (camera.position.y < -maxElevation) {
+        camera.position.y = -maxElevation;
+        shipVelocity.y = Math.max(0, shipVelocity.y);
+    }
 }
 
 // ============================================
