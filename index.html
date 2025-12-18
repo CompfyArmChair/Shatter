@@ -175,18 +175,110 @@ centerLight.position.set(0, 0, 0);
 scene.add(centerLight);
 
 // ============================================
-// TEST GEOMETRY
+// ARENA
 // ============================================
-const testSphere = new THREE.Mesh(
-    new THREE.SphereGeometry(0.5, 32, 16),
-    new THREE.MeshStandardMaterial({
+function createArena() {
+    const group = new THREE.Group();
+
+    // Main cylinder walls (viewed from inside)
+    const wallGeometry = new THREE.CylinderGeometry(
+        ARENA.radius,
+        ARENA.radius,
+        ARENA.height,
+        ARENA.segments,
+        1,
+        true
+    );
+
+    const wallMaterial = new THREE.MeshStandardMaterial({
+        color: COLORS.arena,
+        side: THREE.BackSide,
+        metalness: 0.8,
+        roughness: 0.3
+    });
+
+    const walls = new THREE.Mesh(wallGeometry, wallMaterial);
+    group.add(walls);
+
+    // Floor grid
+    const floorGeometry = new THREE.CircleGeometry(ARENA.radius, ARENA.segments);
+    const floorMaterial = new THREE.MeshStandardMaterial({
+        color: 0x0a0a1a,
+        metalness: 0.9,
+        roughness: 0.2
+    });
+    const floor = new THREE.Mesh(floorGeometry, floorMaterial);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = -ARENA.height / 2;
+    group.add(floor);
+
+    // Grid lines on floor
+    const gridHelper = new THREE.GridHelper(
+        ARENA.radius * 2,
+        20,
+        COLORS.cyan,
+        0x1a1a2e
+    );
+    gridHelper.position.y = -ARENA.height / 2 + 0.01;
+    gridHelper.material.opacity = 0.3;
+    gridHelper.material.transparent = true;
+    group.add(gridHelper);
+
+    // Edge rings (top and bottom)
+    const ringGeometry = new THREE.TorusGeometry(ARENA.radius, 0.1, 8, ARENA.segments);
+    const ringMaterial = new THREE.MeshStandardMaterial({
         color: COLORS.cyan,
         emissive: COLORS.cyan,
-        emissiveIntensity: 0.8
-    })
-);
-testSphere.position.set(0, 0, -5);
-scene.add(testSphere);
+        emissiveIntensity: 0.5
+    });
+
+    const topRing = new THREE.Mesh(ringGeometry, ringMaterial);
+    topRing.rotation.x = Math.PI / 2;
+    topRing.position.y = ARENA.height / 2;
+    group.add(topRing);
+
+    const bottomRing = new THREE.Mesh(ringGeometry, ringMaterial.clone());
+    bottomRing.rotation.x = Math.PI / 2;
+    bottomRing.position.y = -ARENA.height / 2;
+    group.add(bottomRing);
+
+    // Vertical edge lines
+    const lineCount = 16;
+    for (let i = 0; i < lineCount; i++) {
+        const angle = (i / lineCount) * Math.PI * 2;
+        const x = Math.cos(angle) * ARENA.radius;
+        const z = Math.sin(angle) * ARENA.radius;
+
+        const lineGeometry = new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(x, -ARENA.height / 2, z),
+            new THREE.Vector3(x, ARENA.height / 2, z)
+        ]);
+        const lineMaterial = new THREE.LineBasicMaterial({
+            color: COLORS.cyan,
+            transparent: true,
+            opacity: 0.3
+        });
+        const line = new THREE.Line(lineGeometry, lineMaterial);
+        group.add(line);
+    }
+
+    return group;
+}
+
+const arena = createArena();
+scene.add(arena);
+
+// Add some ambient lights around the arena
+for (let i = 0; i < 4; i++) {
+    const angle = (i / 4) * Math.PI * 2;
+    const light = new THREE.PointLight(COLORS.cyan, 30, 25, 2);
+    light.position.set(
+        Math.cos(angle) * (ARENA.radius - 2),
+        0,
+        Math.sin(angle) * (ARENA.radius - 2)
+    );
+    scene.add(light);
+}
 
 // ============================================
 // ANIMATION LOOP
@@ -198,9 +290,6 @@ function animate() {
 
     const delta = clock.getDelta();
     const elapsed = clock.getElapsedTime();
-
-    // Test animation
-    testSphere.position.x = Math.sin(elapsed) * 2;
 
     composer.render();
 }
