@@ -363,6 +363,47 @@ function playGameOver() {
 }
 
 // ============================================
+// EXPLOSION CHAIN REACTION
+// ============================================
+function triggerExplosion(brick) {
+    const explosionRadius = 4;
+    const brickPos = brick.mesh.position;
+
+    bricks.forEach(otherBrick => {
+        if (otherBrick === brick || !otherBrick.alive) return;
+        if (otherBrick.type === 'ANCHOR') return;
+
+        const distance = brickPos.distanceTo(otherBrick.mesh.position);
+        if (distance < explosionRadius) {
+            // Delay based on distance for cascade effect
+            const delay = distance * 50;
+            setTimeout(() => {
+                if (otherBrick.alive) {
+                    const destroyed = otherBrick.hit();
+                    if (destroyed) {
+                        score += otherBrick.typeData.points;
+                        updateHUD();
+
+                        if (otherBrick.typeData.explosive) {
+                            playExplosion();
+                            particleSystem.spawnExplosion(otherBrick.mesh.position, otherBrick.typeData.color, 60);
+                            triggerShake(2);
+                            triggerFlash(0.8, otherBrick.typeData.color);
+                            triggerExplosion(otherBrick); // Chain reaction!
+                        } else {
+                            playBrickDestroy();
+                            particleSystem.spawn(otherBrick.mesh.position, otherBrick.typeData.color, 25);
+                            triggerShake(0.3);
+                        }
+                        otherBrick.removeFromScene(scene);
+                    }
+                }
+            }, delay);
+        }
+    });
+}
+
+// ============================================
 // THREE.JS SETUP
 // ============================================
 const scene = new THREE.Scene();
@@ -1228,15 +1269,15 @@ function animate() {
                     updateHUD();
 
                     // Spawn particles and screen effects
-                    const count = brick.typeData.explosive ? 60 : 25;
                     if (brick.typeData.explosive) {
                         playExplosion();
-                        particleSystem.spawnExplosion(brick.mesh.position, brick.typeData.color, count);
+                        particleSystem.spawnExplosion(brick.mesh.position, brick.typeData.color, 60);
                         triggerShake(2);
                         triggerFlash(0.8, brick.typeData.color);
+                        triggerExplosion(brick); // Trigger chain reaction
                     } else {
                         playBrickDestroy();
-                        particleSystem.spawn(brick.mesh.position, brick.typeData.color, count);
+                        particleSystem.spawn(brick.mesh.position, brick.typeData.color, 25);
                         triggerShake(0.3);
                         triggerFlash(0.2, brick.typeData.color);
                     }
