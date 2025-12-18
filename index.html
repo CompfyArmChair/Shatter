@@ -677,7 +677,7 @@ class Ball {
     reset() {
         this.launched = false;
         this.velocity.set(0, 0, 0);
-        this.mesh.position.set(0, 0, -6);
+        this.mesh.position.set(0, 0, -5);
         this.trail = [];
         this.trailMeshes.forEach(m => m.visible = false);
     }
@@ -691,7 +691,7 @@ class Ball {
     update(delta) {
         if (!this.launched) {
             // Follow camera direction when docked
-            const dir = new THREE.Vector3(0, 0, -6);
+            const dir = new THREE.Vector3(0, 0, -5);
             dir.applyQuaternion(camera.quaternion);
             this.mesh.position.copy(camera.position).add(dir);
             return;
@@ -779,9 +779,10 @@ ball.addToScene(scene);
 // ============================================
 class Paddle {
     constructor() {
-        this.width = 6;
-        this.height = 5;
-        this.distance = 5; // Distance from camera (paddle is your shield)
+        this.width = 3;
+        this.height = 1.5;
+        this.distance = 4; // Distance from camera
+        this.verticalOffset = -1.5; // Offset downward (like holding a shield low)
         this.curveSegments = 16;
 
         // Create curved paddle shape
@@ -817,7 +818,7 @@ class Paddle {
             roughness: 0.2,
             side: THREE.DoubleSide,
             transparent: true,
-            opacity: 0.15  // Very transparent - just a hint of shield
+            opacity: 0.3  // Semi-transparent shield you can see and aim
         });
 
         this.mesh = new THREE.Mesh(geometry, material);
@@ -839,8 +840,9 @@ class Paddle {
     }
 
     update() {
-        // Position paddle in front of camera
-        const offset = new THREE.Vector3(0, 0, -this.distance);
+        // Position paddle in front of camera, offset downward
+        // This creates a "held shield" effect - you aim it at incoming balls
+        const offset = new THREE.Vector3(0, this.verticalOffset, -this.distance);
         offset.applyQuaternion(camera.quaternion);
 
         this.mesh.position.copy(camera.position).add(offset);
