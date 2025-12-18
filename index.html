@@ -883,10 +883,10 @@ class Paddle {
             Math.abs(localY) < halfHeight + ball.radius &&
             localZ > -ball.radius && localZ < ball.radius + 0.5) {
 
-            // Check if ball is moving toward paddle
-            if (ball.velocity.dot(forward) > 0) {
-                // Reflect ball
-                ball.velocity.reflect(forward.negate());
+            // Check if ball is moving toward paddle (negative dot = toward us)
+            if (ball.velocity.dot(forward) < 0) {
+                // Reflect ball around paddle normal (forward direction)
+                ball.velocity.reflect(forward);
 
                 // Add spin based on hit position
                 const spinX = (localX / halfWidth) * 5;
@@ -900,8 +900,8 @@ class Paddle {
                 // Slight speed increase with cap
                 ball.speed = Math.min(ball.speed * 1.02, 35);
 
-                // Push ball away from paddle
-                ballPos.add(forward.multiplyScalar(ball.radius + 0.2));
+                // Push ball away from paddle (in forward direction)
+                ballPos.add(forward.clone().multiplyScalar(ball.radius + 0.2));
 
                 return true;
             }
