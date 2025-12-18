@@ -690,7 +690,7 @@ class Ball {
     reset() {
         this.launched = false;
         this.velocity.set(0, 0, 0);
-        this.mesh.position.set(0, 0, -3);
+        this.mesh.position.set(0, 0, -4);
         this.trail = [];
         this.trailMeshes.forEach(m => m.visible = false);
     }
@@ -704,7 +704,7 @@ class Ball {
     update(delta) {
         if (!this.launched) {
             // Follow camera direction when docked
-            const dir = new THREE.Vector3(0, 0, -3);
+            const dir = new THREE.Vector3(0, 0, -4);
             dir.applyQuaternion(camera.quaternion);
             this.mesh.position.copy(camera.position).add(dir);
             return;
