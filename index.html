@@ -202,6 +202,7 @@ function nextLevel() {
 }
 
 function showGameOver() {
+    clearInterval(ambientParticleInterval);
     const blocker = document.getElementById('blocker');
     blocker.innerHTML = `
         <h1 style="color: #ff0066;">GAME OVER</h1>
@@ -213,6 +214,7 @@ function showGameOver() {
 }
 
 function showVictory() {
+    clearInterval(ambientParticleInterval);
     const blocker = document.getElementById('blocker');
     blocker.innerHTML = `
         <h1 style="color: #00ff88;">VICTORY</h1>
@@ -233,6 +235,9 @@ function restartGame() {
     ball.speed = 15;
     createLevelBricks(1);
     updateHUD();
+
+    // Restart ambient particle interval
+    ambientParticleInterval = setInterval(spawnAmbientParticle, 200);
 
     // Reset blocker
     const blocker = document.getElementById('blocker');
@@ -271,11 +276,11 @@ function triggerFlash(intensity, color = 0xffffff) {
 }
 
 function updateScreenEffects(delta) {
-    // Screen shake
+    // Screen shake - reset to center before applying new shake offset
+    camera.position.set(0, 0, 0);
     if (screenEffects.shake.intensity > 0.01) {
-        const shake = screenEffects.shake.intensity;
-        camera.position.x += (Math.random() - 0.5) * shake * 0.1;
-        camera.position.y += (Math.random() - 0.5) * shake * 0.1;
+        camera.position.x += (Math.random() - 0.5) * screenEffects.shake.intensity * 0.1;
+        camera.position.y += (Math.random() - 0.5) * screenEffects.shake.intensity * 0.1;
         screenEffects.shake.intensity *= screenEffects.shake.decay;
     }
 
@@ -892,8 +897,8 @@ class Paddle {
                 // Normalize to maintain speed
                 ball.velocity.normalize().multiplyScalar(ball.speed);
 
-                // Slight speed increase
-                ball.speed *= 1.02;
+                // Slight speed increase with cap
+                ball.speed = Math.min(ball.speed * 1.02, 35);
 
                 // Push ball away from paddle
                 ballPos.add(forward.multiplyScalar(ball.radius + 0.2));
@@ -980,6 +985,12 @@ class Brick {
 
     removeFromScene(scene) {
         scene.remove(this.mesh);
+        this.mesh.geometry.dispose();
+        this.mesh.material.dispose();
+        if (this.edge) {
+            this.edge.geometry.dispose();
+            this.edge.material.dispose();
+        }
     }
 
     update(delta, elapsed) {
@@ -1309,7 +1320,7 @@ function spawnAmbientParticle() {
 }
 
 // Spawn ambient particles periodically
-setInterval(spawnAmbientParticle, 200);
+let ambientParticleInterval = setInterval(spawnAmbientParticle, 200);
 
 // ============================================
 // FPS MONITORING (uncomment for debugging)
