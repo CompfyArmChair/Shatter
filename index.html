@@ -838,6 +838,93 @@ function createLevelBricks(levelNum) {
 createLevelBricks(1);
 
 // ============================================
+// PARTICLES
+// ============================================
+class Particle {
+    constructor(position, color, velocity) {
+        const size = 0.1 + Math.random() * 0.2;
+        const geometry = new THREE.SphereGeometry(size, 8, 8);
+        const material = new THREE.MeshBasicMaterial({
+            color: color,
+            transparent: true,
+            opacity: 1
+        });
+
+        this.mesh = new THREE.Mesh(geometry, material);
+        this.mesh.position.copy(position);
+
+        this.velocity = velocity.clone();
+        this.gravity = -15;
+        this.life = 1;
+        this.decay = 0.8 + Math.random() * 0.5;
+    }
+
+    update(delta) {
+        this.velocity.y += this.gravity * delta;
+        this.mesh.position.add(this.velocity.clone().multiplyScalar(delta));
+
+        this.life -= this.decay * delta;
+        this.mesh.material.opacity = Math.max(0, this.life);
+
+        return this.life > 0;
+    }
+}
+
+class ParticleSystem {
+    constructor(scene) {
+        this.scene = scene;
+        this.particles = [];
+        this.maxParticles = 500;
+    }
+
+    spawn(position, color, count = 20) {
+        for (let i = 0; i < count && this.particles.length < this.maxParticles; i++) {
+            const velocity = new THREE.Vector3(
+                (Math.random() - 0.5) * 15,
+                Math.random() * 10 + 5,
+                (Math.random() - 0.5) * 15
+            );
+
+            const particle = new Particle(position, color, velocity);
+            this.scene.add(particle.mesh);
+            this.particles.push(particle);
+        }
+    }
+
+    spawnExplosion(position, color, count = 40) {
+        for (let i = 0; i < count && this.particles.length < this.maxParticles; i++) {
+            const theta = Math.random() * Math.PI * 2;
+            const phi = Math.random() * Math.PI;
+            const speed = 10 + Math.random() * 15;
+
+            const velocity = new THREE.Vector3(
+                Math.sin(phi) * Math.cos(theta) * speed,
+                Math.sin(phi) * Math.sin(theta) * speed,
+                Math.cos(phi) * speed
+            );
+
+            const particle = new Particle(position, color, velocity);
+            this.scene.add(particle.mesh);
+            this.particles.push(particle);
+        }
+    }
+
+    update(delta) {
+        this.particles = this.particles.filter(particle => {
+            const alive = particle.update(delta);
+            if (!alive) {
+                this.scene.remove(particle.mesh);
+                particle.mesh.geometry.dispose();
+                particle.mesh.material.dispose();
+            }
+            return alive;
+        });
+    }
+}
+
+const particleSystem = new ParticleSystem(scene);
+
+// ============================================
 // ANIMATION LOOP
 // ============================================
 const clock = new THREE.Clock();
@@ -858,11 +945,23 @@ function animate() {
         if (brick.checkCollision(ball)) {
             const destroyed = brick.hit();
             if (destroyed) {
+                // Spawn particles
+                const count = brick.typeData.explosive ? 60 : 25;
+                if (brick.typeData.explosive) {
+                    particleSystem.spawnExplosion(brick.mesh.position, brick.typeData.color, count);
+                } else {
+                    particleSystem.spawn(brick.mesh.position, brick.typeData.color, count);
+                }
                 brick.removeFromScene(scene);
-                // TODO: Add particles, score, etc.
+            } else {
+                // Small particle burst on brick hit (not destroyed)
+                particleSystem.spawn(brick.mesh.position, brick.typeData.color, 5);
             }
         }
     });
+
+    // Update particles
+    particleSystem.update(delta);
 
     composer.render();
 }
