@@ -108,6 +108,113 @@ const ARENA = {
 };
 
 // ============================================
+// GAME STATE
+// ============================================
+let gameState = 'title'; // title, playing, gameover, victory
+let score = 0;
+let lives = 3;
+let level = 1;
+const MAX_LEVEL = 5;
+
+function updateHUD() {
+    document.getElementById('score').textContent = score.toLocaleString();
+    document.getElementById('lives').textContent = '\u2666'.repeat(lives);
+    document.getElementById('level').textContent = level;
+}
+
+function loseLife() {
+    lives--;
+    updateHUD();
+
+    if (lives <= 0) {
+        gameState = 'gameover';
+        showGameOver();
+    } else {
+        ball.reset();
+    }
+}
+
+function checkBallLost() {
+    if (!ball.launched) return false;
+
+    // Ball is "lost" if it passes behind the player
+    const ballPos = ball.getPosition();
+    const cameraDir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+    const toBall = ballPos.clone().sub(camera.position);
+
+    // Check if ball is behind camera and close to center
+    const dot = toBall.dot(cameraDir);
+    const distFromCenter = Math.sqrt(
+        toBall.x * toBall.x + toBall.z * toBall.z - dot * dot
+    );
+
+    // Lost if ball passed behind and is within the "core" radius
+    if (dot > 2 && distFromCenter < 3) {
+        return true;
+    }
+
+    return false;
+}
+
+function checkLevelComplete() {
+    const remainingBricks = bricks.filter(b => b.alive && b.type !== 'ANCHOR');
+    return remainingBricks.length === 0;
+}
+
+function nextLevel() {
+    level++;
+    if (level > MAX_LEVEL) {
+        gameState = 'victory';
+        showVictory();
+    } else {
+        ball.reset();
+        createLevelBricks(level);
+        updateHUD();
+    }
+}
+
+function showGameOver() {
+    const blocker = document.getElementById('blocker');
+    blocker.innerHTML = `
+        <h1 style="color: #ff0066;">GAME OVER</h1>
+        <p>Final Score: ${score.toLocaleString()}</p>
+        <p style="margin-top: 20px;">Click to Restart</p>
+    `;
+    blocker.classList.remove('hidden');
+    controls.unlock();
+}
+
+function showVictory() {
+    const blocker = document.getElementById('blocker');
+    blocker.innerHTML = `
+        <h1 style="color: #00ff88;">VICTORY</h1>
+        <p>You conquered the void!</p>
+        <p>Final Score: ${score.toLocaleString()}</p>
+        <p style="margin-top: 20px;">Click to Play Again</p>
+    `;
+    blocker.classList.remove('hidden');
+    controls.unlock();
+}
+
+function restartGame() {
+    score = 0;
+    lives = 3;
+    level = 1;
+    gameState = 'playing';
+    ball.reset();
+    ball.speed = 15;
+    createLevelBricks(1);
+    updateHUD();
+
+    // Reset blocker
+    const blocker = document.getElementById('blocker');
+    blocker.innerHTML = `
+        <h1>SHATTER</h1>
+        <p>Click to Play</p>
+    `;
+}
+
+// ============================================
 // THREE.JS SETUP
 // ============================================
 const scene = new THREE.Scene();
@@ -153,11 +260,17 @@ scene.add(controls.object);
 const blocker = document.getElementById('blocker');
 
 blocker.addEventListener('click', () => {
+    if (gameState === 'gameover' || gameState === 'victory') {
+        restartGame();
+    }
     controls.lock();
 });
 
 controls.addEventListener('lock', () => {
     blocker.classList.add('hidden');
+    if (gameState === 'title') {
+        gameState = 'playing';
+    }
 });
 
 controls.addEventListener('unlock', () => {
@@ -935,33 +1048,52 @@ function animate() {
     const delta = clock.getDelta();
     const elapsed = clock.getElapsedTime();
 
-    paddle.update();
-    ball.update(delta);
-    paddle.checkCollision(ball);
+    if (gameState === 'playing') {
+        paddle.update();
+        ball.update(delta);
 
-    // Update and check brick collisions
-    bricks.forEach(brick => {
-        brick.update(delta, elapsed);
-        if (brick.checkCollision(ball)) {
-            const destroyed = brick.hit();
-            if (destroyed) {
-                // Spawn particles
-                const count = brick.typeData.explosive ? 60 : 25;
-                if (brick.typeData.explosive) {
-                    particleSystem.spawnExplosion(brick.mesh.position, brick.typeData.color, count);
-                } else {
-                    particleSystem.spawn(brick.mesh.position, brick.typeData.color, count);
-                }
-                brick.removeFromScene(scene);
-            } else {
-                // Small particle burst on brick hit (not destroyed)
-                particleSystem.spawn(brick.mesh.position, brick.typeData.color, 5);
-            }
+        // Check paddle collision
+        if (paddle.checkCollision(ball)) {
+            // Paddle hit feedback could go here
         }
-    });
 
-    // Update particles
-    particleSystem.update(delta);
+        // Check ball lost
+        if (checkBallLost()) {
+            loseLife();
+        }
+
+        // Update and check brick collisions
+        bricks.forEach(brick => {
+            brick.update(delta, elapsed);
+            if (brick.checkCollision(ball)) {
+                const destroyed = brick.hit();
+                if (destroyed) {
+                    score += brick.typeData.points;
+                    updateHUD();
+
+                    // Spawn particles
+                    const count = brick.typeData.explosive ? 60 : 25;
+                    if (brick.typeData.explosive) {
+                        particleSystem.spawnExplosion(brick.mesh.position, brick.typeData.color, count);
+                    } else {
+                        particleSystem.spawn(brick.mesh.position, brick.typeData.color, count);
+                    }
+                    brick.removeFromScene(scene);
+                } else {
+                    // Small particle burst on brick hit (not destroyed)
+                    particleSystem.spawn(brick.mesh.position, brick.typeData.color, 5);
+                }
+            }
+        });
+
+        // Check level complete
+        if (checkLevelComplete()) {
+            nextLevel();
+        }
+
+        // Update particles
+        particleSystem.update(delta);
+    }
 
     composer.render();
 }
