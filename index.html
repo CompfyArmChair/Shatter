@@ -555,22 +555,25 @@ function updateFlightControls(delta) {
 
     // Get camera direction vectors
     const forward = new THREE.Vector3();
-    camera.getWorldDirection(forward);
-    forward.y = 0;
-    forward.normalize();
+    camera.getWorldDirection(forward); // Full 3D direction for W/S
+
+    // Horizontal forward for strafing (A/D)
+    const flatForward = forward.clone();
+    flatForward.y = 0;
+    flatForward.normalize();
 
     const right = new THREE.Vector3();
-    right.crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+    right.crossVectors(flatForward, new THREE.Vector3(0, 1, 0)).normalize();
 
     // Apply thrust based on input
     const thrust = new THREE.Vector3();
 
-    if (flightKeys.forward) thrust.add(forward);
-    if (flightKeys.back) thrust.sub(forward);
-    if (flightKeys.right) thrust.add(right);
-    if (flightKeys.left) thrust.sub(right);
-    if (flightKeys.up) thrust.y += 1;
-    if (flightKeys.down) thrust.y -= 1;
+    if (flightKeys.forward) thrust.add(forward);      // Thrust toward look direction
+    if (flightKeys.back) thrust.sub(forward);         // Thrust away from look direction
+    if (flightKeys.right) thrust.add(right);          // Strafe right (horizontal)
+    if (flightKeys.left) thrust.sub(right);           // Strafe left (horizontal)
+    if (flightKeys.up) thrust.y += 1;                 // Pure vertical up
+    if (flightKeys.down) thrust.y -= 1;               // Pure vertical down
 
     if (thrust.length() > 0) {
         thrust.normalize().multiplyScalar(thrustPower * delta);
