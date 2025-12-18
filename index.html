@@ -55,6 +55,22 @@
             z-index: 50;
             pointer-events: none;
         }
+        #levelTitle {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 48px;
+            color: #00ffff;
+            text-shadow: 0 0 20px #00ffff, 0 0 40px #00ffff;
+            z-index: 60;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.5s;
+        }
+        #levelTitle.visible {
+            opacity: 1;
+        }
     </style>
 </head>
 <body>
@@ -68,6 +84,7 @@
         <div>LEVEL: <span id="level">1</span></div>
     </div>
     <div id="crosshair"></div>
+    <div id="levelTitle"></div>
 
     <script type="importmap">
     {
@@ -139,20 +156,27 @@ function loseLife() {
 function checkBallLost() {
     if (!ball.launched) return false;
 
-    // Ball is "lost" if it passes behind the player
     const ballPos = ball.getPosition();
-    const cameraDir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+
+    // Ball is lost if it's behind the player (positive Z in camera space)
+    // and within a certain radius of the center
+    const cameraWorldDir = new THREE.Vector3();
+    camera.getWorldDirection(cameraWorldDir);
+
     const toBall = ballPos.clone().sub(camera.position);
+    const behindDist = toBall.dot(cameraWorldDir);
 
-    // Check if ball is behind camera and close to center
-    const dot = toBall.dot(cameraDir);
-    const distFromCenter = Math.sqrt(
-        toBall.x * toBall.x + toBall.z * toBall.z - dot * dot
-    );
+    // If ball is behind camera
+    if (behindDist < -1) {
+        // And close to center vertically
+        const horizontalDist = Math.sqrt(
+            Math.pow(toBall.x - cameraWorldDir.x * behindDist, 2) +
+            Math.pow(toBall.z - cameraWorldDir.z * behindDist, 2)
+        );
 
-    // Lost if ball passed behind and is within the "core" radius
-    if (dot > 2 && distFromCenter < 3) {
-        return true;
+        if (horizontalDist < 5) {
+            return true;
+        }
     }
 
     return false;
@@ -173,6 +197,7 @@ function nextLevel() {
         ball.reset();
         createLevelBricks(level);
         updateHUD();
+        showLevelTitle(level);
     }
 }
 
@@ -215,6 +240,17 @@ function restartGame() {
         <h1>SHATTER</h1>
         <p>Click to Play</p>
     `;
+}
+
+function showLevelTitle(levelNum) {
+    const titles = ['AWAKENING', 'FORTRESS', 'CHAIN REACTION', 'GHOST PROTOCOL', 'THE CORE'];
+    const titleEl = document.getElementById('levelTitle');
+    titleEl.textContent = `LEVEL ${levelNum}: ${titles[levelNum - 1]}`;
+    titleEl.classList.add('visible');
+
+    setTimeout(() => {
+        titleEl.classList.remove('visible');
+    }, 2000);
 }
 
 // ============================================
@@ -460,6 +496,7 @@ controls.addEventListener('lock', () => {
     initAudio();
     if (gameState === 'title') {
         gameState = 'playing';
+        showLevelTitle(1);
     }
 });
 
@@ -1230,6 +1267,49 @@ class ParticleSystem {
 }
 
 const particleSystem = new ParticleSystem(scene);
+
+// ============================================
+// AMBIENT PARTICLES
+// ============================================
+function spawnAmbientParticle() {
+    if (gameState !== 'playing') return;
+
+    const particle = new THREE.Mesh(
+        new THREE.SphereGeometry(0.03, 4, 4),
+        new THREE.MeshBasicMaterial({
+            color: COLORS.cyan,
+            transparent: true,
+            opacity: 0.3
+        })
+    );
+
+    const angle = Math.random() * Math.PI * 2;
+    const radius = Math.random() * ARENA.radius * 0.8;
+    particle.position.set(
+        Math.cos(angle) * radius,
+        ARENA.height / 2 + Math.random() * 5,
+        Math.sin(angle) * radius
+    );
+
+    scene.add(particle);
+
+    const drift = () => {
+        particle.position.y -= 0.02;
+        particle.material.opacity -= 0.002;
+
+        if (particle.position.y < -ARENA.height / 2 || particle.material.opacity <= 0) {
+            scene.remove(particle);
+            particle.geometry.dispose();
+            particle.material.dispose();
+        } else {
+            requestAnimationFrame(drift);
+        }
+    };
+    drift();
+}
+
+// Spawn ambient particles periodically
+setInterval(spawnAmbientParticle, 200);
 
 // ============================================
 // ANIMATION LOOP
