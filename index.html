@@ -164,6 +164,14 @@ controls.addEventListener('unlock', () => {
     blocker.classList.remove('hidden');
 });
 
+document.addEventListener('click', () => {
+    if (controls.isLocked && !ball.launched) {
+        const direction = new THREE.Vector3(0, 0, -1);
+        direction.applyQuaternion(camera.quaternion);
+        ball.launch(direction);
+    }
+});
+
 // ============================================
 // LIGHTING
 // ============================================
@@ -281,6 +289,156 @@ for (let i = 0; i < 4; i++) {
 }
 
 // ============================================
+// BALL
+// ============================================
+class Ball {
+    constructor() {
+        this.radius = 0.4;
+        this.speed = 15;
+        this.velocity = new THREE.Vector3(0, 0, 0);
+        this.launched = false;
+
+        // Main ball mesh
+        const geometry = new THREE.SphereGeometry(this.radius, 32, 16);
+        const material = new THREE.MeshStandardMaterial({
+            color: COLORS.yellow,
+            emissive: COLORS.yellow,
+            emissiveIntensity: 1.0,
+            metalness: 0.3,
+            roughness: 0.2
+        });
+
+        this.mesh = new THREE.Mesh(geometry, material);
+
+        // Point light attached to ball
+        this.light = new THREE.PointLight(COLORS.cyan, 30, 15, 2);
+        this.mesh.add(this.light);
+
+        // Trail
+        this.trail = [];
+        this.maxTrailLength = 20;
+        this.trailMeshes = [];
+
+        for (let i = 0; i < this.maxTrailLength; i++) {
+            const trailGeometry = new THREE.SphereGeometry(
+                this.radius * (1 - i / this.maxTrailLength) * 0.8,
+                8, 8
+            );
+            const trailMaterial = new THREE.MeshBasicMaterial({
+                color: COLORS.cyan,
+                transparent: true,
+                opacity: (1 - i / this.maxTrailLength) * 0.5
+            });
+            const trailMesh = new THREE.Mesh(trailGeometry, trailMaterial);
+            trailMesh.visible = false;
+            this.trailMeshes.push(trailMesh);
+        }
+
+        this.reset();
+    }
+
+    addToScene(scene) {
+        scene.add(this.mesh);
+        this.trailMeshes.forEach(m => scene.add(m));
+    }
+
+    reset() {
+        this.launched = false;
+        this.velocity.set(0, 0, 0);
+        this.mesh.position.set(0, 0, -3);
+        this.trail = [];
+        this.trailMeshes.forEach(m => m.visible = false);
+    }
+
+    launch(direction) {
+        if (this.launched) return;
+        this.launched = true;
+        this.velocity.copy(direction).normalize().multiplyScalar(this.speed);
+    }
+
+    update(delta) {
+        if (!this.launched) {
+            // Follow camera direction when docked
+            const dir = new THREE.Vector3(0, 0, -3);
+            dir.applyQuaternion(camera.quaternion);
+            this.mesh.position.copy(camera.position).add(dir);
+            return;
+        }
+
+        // Store position for trail
+        this.trail.unshift(this.mesh.position.clone());
+        if (this.trail.length > this.maxTrailLength) {
+            this.trail.pop();
+        }
+
+        // Update trail meshes
+        this.trail.forEach((pos, i) => {
+            if (i < this.trailMeshes.length) {
+                this.trailMeshes[i].position.copy(pos);
+                this.trailMeshes[i].visible = true;
+            }
+        });
+
+        // Move ball
+        const movement = this.velocity.clone().multiplyScalar(delta);
+        this.mesh.position.add(movement);
+
+        // Wall collision
+        this.checkWallCollision();
+
+        // Floor/ceiling collision
+        this.checkVerticalCollision();
+    }
+
+    checkWallCollision() {
+        const pos = this.mesh.position;
+        const distFromCenter = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+
+        if (distFromCenter + this.radius > ARENA.radius) {
+            // Calculate normal (pointing inward)
+            const normal = new THREE.Vector3(-pos.x, 0, -pos.z).normalize();
+
+            // Reflect velocity
+            this.velocity.reflect(normal);
+
+            // Push ball inside
+            const penetration = distFromCenter + this.radius - ARENA.radius;
+            pos.x += normal.x * penetration;
+            pos.z += normal.z * penetration;
+
+            return true;
+        }
+        return false;
+    }
+
+    checkVerticalCollision() {
+        const pos = this.mesh.position;
+        const halfHeight = ARENA.height / 2;
+
+        if (pos.y + this.radius > halfHeight) {
+            pos.y = halfHeight - this.radius;
+            this.velocity.y = -Math.abs(this.velocity.y);
+            return true;
+        }
+
+        if (pos.y - this.radius < -halfHeight) {
+            pos.y = -halfHeight + this.radius;
+            this.velocity.y = Math.abs(this.velocity.y);
+            return true;
+        }
+
+        return false;
+    }
+
+    getPosition() {
+        return this.mesh.position;
+    }
+}
+
+const ball = new Ball();
+ball.addToScene(scene);
+
+// ============================================
 // ANIMATION LOOP
 // ============================================
 const clock = new THREE.Clock();
@@ -290,6 +448,8 @@ function animate() {
 
     const delta = clock.getDelta();
     const elapsed = clock.getElapsedTime();
+
+    ball.update(delta);
 
     composer.render();
 }
