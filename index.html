@@ -160,16 +160,8 @@ function loseLife() {
 }
 
 function checkBallLost() {
-    if (!ball.launched) return false;
-
-    const ballPos = ball.getPosition();
-
-    // Ball is lost if it hits the floor (like traditional breakout)
-    // Fly around and intercept before it falls!
-    if (ballPos.y < -ARENA.height / 2 + ball.radius) {
-        return true;
-    }
-
+    // No death condition in zero-G mode
+    // Ball bounces forever - just smash all the bricks!
     return false;
 }
 
@@ -830,10 +822,7 @@ class Ball {
         const movement = this.velocity.clone().multiplyScalar(delta);
         this.mesh.position.add(movement);
 
-        // Downward gravity - ball falls like traditional breakout
-        // Fly around to intercept before it hits the floor!
-        const gravity = new THREE.Vector3(0, -5, 0);
-        this.velocity.add(gravity.multiplyScalar(delta));
+        // No gravity - ball floats in zero-G space
 
         // Wall collision
         this.checkWallCollision();
