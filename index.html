@@ -266,14 +266,27 @@ function triggerFlash(intensity, color = 0xffffff) {
     screenEffects.flash.color = color;
 }
 
+// Track shake offset separately so it doesn't interfere with flight
+const shakeOffset = { x: 0, y: 0 };
+
 function updateScreenEffects(delta) {
-    // Screen shake - reset to center before applying new shake offset
-    camera.position.set(0, 0, 0);
+    // Remove previous shake offset
+    camera.position.x -= shakeOffset.x;
+    camera.position.y -= shakeOffset.y;
+
+    // Calculate new shake offset
     if (screenEffects.shake.intensity > 0.01) {
-        camera.position.x += (Math.random() - 0.5) * screenEffects.shake.intensity * 0.1;
-        camera.position.y += (Math.random() - 0.5) * screenEffects.shake.intensity * 0.1;
+        shakeOffset.x = (Math.random() - 0.5) * screenEffects.shake.intensity * 0.1;
+        shakeOffset.y = (Math.random() - 0.5) * screenEffects.shake.intensity * 0.1;
         screenEffects.shake.intensity *= screenEffects.shake.decay;
+    } else {
+        shakeOffset.x = 0;
+        shakeOffset.y = 0;
     }
+
+    // Apply new shake offset
+    camera.position.x += shakeOffset.x;
+    camera.position.y += shakeOffset.y;
 
     // Flash effect (modify bloom)
     if (screenEffects.flash.intensity > 0.01) {
