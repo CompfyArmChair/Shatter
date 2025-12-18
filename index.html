@@ -715,6 +715,12 @@ class Ball {
         const movement = this.velocity.clone().multiplyScalar(delta);
         this.mesh.position.add(movement);
 
+        // Gravity toward center - ball always curves back to player
+        // This is the core mechanic: you MUST intercept returning balls
+        const toCenter = this.mesh.position.clone().negate().normalize();
+        const gravityStrength = 8; // Adjust for feel
+        this.velocity.add(toCenter.multiplyScalar(gravityStrength * delta));
+
         // Wall collision
         this.checkWallCollision();
 
@@ -779,10 +785,10 @@ ball.addToScene(scene);
 // ============================================
 class Paddle {
     constructor() {
-        this.width = 3;
-        this.height = 1.5;
+        this.width = 5;
+        this.height = 4;
         this.distance = 4; // Distance from camera
-        this.verticalOffset = -1.5; // Offset downward (like holding a shield low)
+        this.verticalOffset = 0; // Centered - skill comes from tracking curving ball
         this.curveSegments = 16;
 
         // Create curved paddle shape
